@@ -13,25 +13,23 @@ const createOrder = async (req, res) => {
     const orderItems = [];
     let total = 0;
     let storeId;
-
+    const order = await prisma.$transaction(async (tx) => {
+      const sorted = [...items].sort((a, b) => a.productId - b.productId)
     // 1. Fetch products and check stock
-    for (const item of items) {
-      const product = await prisma.product.findUnique({
+    for (const item of sorted) {
+      const product = await tx.product.findUnique({
         where: { id: item.productId },
       });
 
       if (!product) {
-        return res.status(404).json({
-          message: "Product not found",
-        });
+        throw Object.assign(new Error("Product not found"), {status: 404});
       }
 
-      if (product.stock < item.quantity) {
-        return res.status(409).json({
-          message: "Out of stock",
-        });
-      }
-
+      const updated = await tx.product.updateMany({
+        where: {id: item.productId, stock: {gte: item.quantity}},
+        data: {stock: {decrement: item.quantity}},
+      })
+      if (updated.count === 0) throw Object.assign(new Error ("Out of stock"), {status: 409});
       if (storeId === undefined) {
         storeId = product.storeId;
       }
@@ -47,7 +45,7 @@ const createOrder = async (req, res) => {
     }
 
     // 2. Create order and its order items
-    const order = await prisma.order.create({
+    return tx.order.create({
       data: {
         email,
         total,
@@ -60,22 +58,12 @@ const createOrder = async (req, res) => {
         items: true,
       },
     });
+  });
 
-    // 3. Decrement product stock
-    for (const item of items) {
-      await prisma.product.update({
-        where: { id: item.productId },
-        data: {
-          stock: {
-            decrement: item.quantity,
-          },
-        },
-      });
-    }
-
-    // 4. Return the created order
+    // 3. Return the created order
     return res.status(201).json(order);
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ message: error.message });
     console.error(error);
 
     return res.status(500).json({
