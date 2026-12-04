@@ -51,6 +51,8 @@ model Product {
   images      Image[]
   categories  Category[]
   status       ProductStatus @default(DRAFT)
+  reserved    Int @default(0)
+  reservations Reservation[]
   stock       Int @default(0)
   trackInventory  Boolean @default(true)
   archived  Boolean  @default(false)
@@ -77,7 +79,29 @@ enum ProductStatus {
   PUBLISHED
   SUSPENDED
 }
+enum ReservationStatus {
+  HELD
+  PAID
+  RELEASED
+}
+
+model Reservation {
+  id        Int               @id @default(autoincrement())
+  status    ReservationStatus @default(HELD)
+  quantity  Int
+  email     String
+  expiresAt DateTime
+  createdAt DateTime          @default(now())
+  productId Int
+  product   Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderId   Int?              @unique
+  order     Order?            @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([productId, status, expiresAt])
+}
+
 model Order {
+  reservation Reservation?
   id        Int @id @default(autoincrement())
   status    OrderStatus @default(PENDING)
   total     Int
